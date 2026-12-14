@@ -29,26 +29,42 @@ namespace SurveyAPI.Controllers
                 return BadRequest(new { message = "Survey not found." });
             }
 
+            var questionIds = survey.Questions.Select(q => q.Id).ToHashSet();
+            if (dto.Answers.Any(a => !questionIds.Contains(a.QuestionId)))
+            {
+                return BadRequest(new { message = "An answer is for a question that is not in this survey." });
+            }
+
+            var answered = dto.Answers
+                .Where(a => !string.IsNullOrWhiteSpace(a.AnswerText) || a.SelectedOptionId != null)
+                .Select(a => a.QuestionId)
+                .ToHashSet();
+
+            var missing = survey.Questions
+                .Where(q => q.IsRequired && !answered.Contains(q.Id))
+                .Select(q => q.Id)
+                .ToList();
+
+            if (missing.Any())
+            {
+                return BadRequest(new { message = "Some required questions are not answered.", missingQuestionIds = missing });
+            }
+
             var response = new Response
             {
                 SurveyId = dto.SurveyId,
                 ParticipantName = dto.ParticipantName,
                 ParticipantEmail = dto.ParticipantEmail,
-                SubmittedAt = DateTime.Now
+                SubmittedAt = DateTime.Now,
+                Answers = dto.Answers.Select(a => new Answer
+                {
+                    QuestionId = a.QuestionId,
+                    AnswerText = a.AnswerText,
+                    SelectedOptionId = a.SelectedOptionId
+                }).ToList()
             };
 
             _context.Responses.Add(response);
-            await _context.SaveChangesAsync();
-
-            var answers = dto.Answers.Select(a => new Answer
-            {
-                ResponseId = response.Id,
-                QuestionId = a.QuestionId,
-                AnswerText = a.AnswerText,
-                SelectedOptionId = a.SelectedOptionId
-            }).ToList();
-
-            _context.Answers.AddRange(answers);
             await _context.SaveChangesAsync();
 
             return Ok(new

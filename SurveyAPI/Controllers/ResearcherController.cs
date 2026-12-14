@@ -20,7 +20,14 @@ namespace SurveyAPI.Controllers
         [HttpPost("register")]
         public async Task<IActionResult> Register([FromBody] ResearcherRegisterDto dto)
         {
-            if (await _context.Researchers.AnyAsync(r => r.Email == dto.Email))
+            if (string.IsNullOrWhiteSpace(dto.Email) || dto.Password.Length < 8)
+            {
+                return BadRequest(new { message = "Email is required and password must be at least 8 characters." });
+            }
+
+            var email = dto.Email.Trim().ToLower();
+
+            if (await _context.Researchers.AnyAsync(r => r.Email == email))
             {
                 return BadRequest(new { message = "Email already exists." });
             }
@@ -28,8 +35,8 @@ namespace SurveyAPI.Controllers
             var researcher = new Researcher
             {
                 FullName = dto.FullName,
-                Email = dto.Email,
-                PasswordHash = dto.Password,
+                Email = email,
+                PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password),
                 CreatedAt = DateTime.Now
             };
 
@@ -48,10 +55,10 @@ namespace SurveyAPI.Controllers
         [HttpPost("login")]
         public async Task<IActionResult> Login([FromBody] ResearcherLoginDto dto)
         {
-            var researcher = await _context.Researchers
-                .FirstOrDefaultAsync(r => r.Email == dto.Email && r.PasswordHash == dto.Password);
+            var email = (dto.Email ?? "").Trim().ToLower();
+            var researcher = await _context.Researchers.FirstOrDefaultAsync(r => r.Email == email);
 
-            if (researcher == null)
+            if (researcher == null || !BCrypt.Net.BCrypt.Verify(dto.Password, researcher.PasswordHash))
             {
                 return Unauthorized(new { message = "Invalid email or password." });
             }
